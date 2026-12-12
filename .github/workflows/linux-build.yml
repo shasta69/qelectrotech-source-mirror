@@ -107,6 +107,8 @@ jobs:
           du -sh build build/tests/qttest 2>/dev/null || true
           grep -E '^CMAKE_(C|CXX)_FLAGS_DEBUG' build/CMakeCache.txt || true
           c++ --version | head -n 1
+          echo "optimisation and debug flags of one application source:"
+          ninja -C build -t commands | grep -m 1 'sources/main.cpp' | grep -oE ' -(O[^ ]*|g[^ ]*)' | sort -u || true
 
       - name: Check the build has Open CASCADE
         # find_package(OpenCASCADE) is optional and silent: a missing or
