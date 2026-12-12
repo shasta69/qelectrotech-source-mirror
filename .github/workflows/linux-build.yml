@@ -134,7 +134,7 @@ jobs:
         run: |
           (
             while :; do
-              echo "DISKMON $(date -u +%H:%M:%S) avail=$(df -BM --output=avail / | tail -n 1 | tr -d ' ') tmp=$(du -sxm /tmp 2>/dev/null | cut -f1)M build=$(du -sxm build 2>/dev/null | cut -f1)M"
+              echo "DISKMON $(date -u +%H:%M:%S) avail=$(df -BM --output=avail / | tail -n 1 | tr -d ' ') tmp=$(du -sxm /tmp 2>/dev/null | cut -f1)M build=$(du -sxm build 2>/dev/null | cut -f1)M home=$(du -sxm "$HOME" 2>/dev/null | cut -f1)M"
               du -sxm /tmp/* 2>/dev/null | sort -n | tail -n 5 | sed 's/^/DISKMON   tmp: /'
               sleep 60
             done
@@ -161,6 +161,8 @@ jobs:
           du -sxm /tmp/* 2>/dev/null | awk '{n=$2; sub(/^\/tmp\//,"",n); gsub(/[0-9A-Za-z]{6}$/,"XXXXXX",n); s[n]+=$1; c[n]++} END {for (k in s) printf "%8d MB %5d x %s\n", s[k], c[k], k}' | sort -n | tail -n 30
           echo "largest files under /tmp:"; find /tmp -type f -printf '%s %p\n' 2>/dev/null | sort -n | tail -n 20
           echo "files the tests wrote under build:"; find build -type f -newer build/qelectrotech -printf '%s %p\n' 2>/dev/null | sort -n | tail -n 20
+          echo "HOME=$HOME"; du -sxm "$HOME" "$HOME"/.cache "$HOME"/.local/share "$HOME"/.config 2>/dev/null || true
+          echo "largest directories on the container's disk, 3 levels (MB):"; du -xm --max-depth=3 / 2>/dev/null | sort -n | tail -n 40
 
       - name: IPC open-forwarding regression (#868)
         # Fails the job only on an actual crash. An inconclusive run means the
