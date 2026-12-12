@@ -114,6 +114,11 @@ jobs:
           echo "test executables:"; find build/tests -type f -name 'tst_*' -perm -u+x -printf '%s\n' | awk '{s+=$1} END {printf "%d files, %.1f GiB\n", NR, s/2^30}'
           echo "largest files in build:"; find build -type f -printf '%s %p\n' | sort -n | tail -n 15
           du -shx /tmp 2>/dev/null || true
+          echo "executables over 100 MB:"; find build -type f -perm -u+x -size +100M -printf '%s\n' | awk '{s+=$1} END {printf "%d files, %.1f GiB\n", NR, s/2^30}'
+          echo "of which .debug_* sections:"; find build -type f -perm -u+x -size +100M -exec size -A {} + 2>/dev/null | awk '/^\.debug/ {s+=$2} END {printf "%.1f GiB\n", s/2^30}'
+          echo "static libraries:"; find build -name '*.a' -printf '%s\n' | awk '{s+=$1} END {printf "%d files, %.1f GiB\n", NR, s/2^30}'
+          echo "one app test, by section:"; t=$(find build/tests -type f -perm -u+x -size +100M | head -n 1); if [ -n "$t" ]; then ls -l "$t"; size -A "$t" | sort -k2 -n | tail -n 8; fi
+          du -xm --max-depth=2 build 2>/dev/null | sort -n | tail -n 15
 
       - name: Check the build has Open CASCADE
         # find_package(OpenCASCADE) is optional and silent: a missing or
@@ -141,7 +146,10 @@ jobs:
           ) &
           mon=$!
           status=0
-          xvfb-run -a ctest --test-dir build --output-on-failure -j $(nproc) || status=$?
+          # DIAGNOSTIC ONLY: the tests are only listed in this run, so the
+          # job ends and its log is uploaded (the two runs before filled the
+          # disk and lost their logs).
+          ctest --test-dir build -N | tail -n 1 || status=$?
           kill $mon 2>/dev/null || true
           exit $status
 
