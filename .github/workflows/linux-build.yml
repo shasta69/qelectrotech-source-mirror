@@ -11,7 +11,7 @@ name: Linux build and tests
 
 on:
   push:
-    # DIAGNOSTIC ONLY (to be reverted): run on the measurement branch too.
+    # VERIFICATION ONLY (not for the pull request): run on this branch too.
     branches: [master, ci-disk-space]
   pull_request:
   workflow_dispatch:
@@ -74,15 +74,6 @@ jobs:
             libocct-modeling-algorithms-dev libocct-data-exchange-dev \
             libocct-visualization-dev
 
-      # DIAGNOSTIC ONLY (to be reverted): where the disk goes.
-      - name: "Disk diagnostic: after install"
-        run: |
-          df -h /
-          du -shx /usr /var/cache/apt /var/lib/apt/lists /tmp 2>/dev/null || true
-          echo "Open CASCADE libraries and headers:"
-          du -shc /usr/lib/x86_64-linux-gnu/libTK* /usr/include/opencascade 2>/dev/null | tail -n 1 || true
-          echo "TMPDIR=${TMPDIR:-<unset>} nproc=$(nproc)"
-
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -104,21 +95,14 @@ jobs:
       - name: Build
         run: cmake --build build --parallel $(nproc)
 
-      # DIAGNOSTIC ONLY (to be reverted).
-      - name: "Disk diagnostic: after build"
+      # VERIFICATION ONLY (not for the pull request).
+      - name: "Disk check: after build"
         if: always()
         run: |
           df -h /
-          du -shx build build/_deps build/tests build/CMakeFiles 2>/dev/null || true
-          echo "object files:"; find build -name '*.o' -printf '%s\n' | awk '{s+=$1} END {printf "%d files, %.1f GiB\n", NR, s/2^30}'
-          echo "test executables:"; find build/tests -type f -name 'tst_*' -perm -u+x -printf '%s\n' | awk '{s+=$1} END {printf "%d files, %.1f GiB\n", NR, s/2^30}'
-          echo "largest files in build:"; find build -type f -printf '%s %p\n' | sort -n | tail -n 15
-          du -shx /tmp 2>/dev/null || true
-          echo "executables over 100 MB:"; find build -type f -perm -u+x -size +100M -printf '%s\n' | awk '{s+=$1} END {printf "%d files, %.1f GiB\n", NR, s/2^30}'
-          echo "of which .debug_* sections:"; find build -type f -perm -u+x -size +100M -exec size -A {} + 2>/dev/null | awk '/^\.debug/ {s+=$2} END {printf "%.1f GiB\n", s/2^30}'
-          echo "static libraries:"; find build -name '*.a' -printf '%s\n' | awk '{s+=$1} END {printf "%d files, %.1f GiB\n", NR, s/2^30}'
-          echo "one app test, by section:"; t=$(find build/tests -type f -perm -u+x -size +100M | head -n 1); if [ -n "$t" ]; then ls -l "$t"; size -A "$t" | sort -k2 -n | tail -n 8; fi
-          du -xm --max-depth=2 build 2>/dev/null | sort -n | tail -n 15
+          du -sh build build/tests/qttest 2>/dev/null || true
+          grep -E '^CMAKE_(C|CXX)_FLAGS_DEBUG' build/CMakeCache.txt || true
+          c++ --version | head -n 1
 
       - name: Check the build has Open CASCADE
         # find_package(OpenCASCADE) is optional and silent: a missing or
@@ -134,43 +118,17 @@ jobs:
       - name: Unit tests
         # One job per processor: the tests that must run alone say so in
         # tests/qttest/CMakeLists.txt.
-        # DIAGNOSTIC ONLY (to be reverted): a background loop prints free
-        # space and the biggest entries of /tmp every 60 s, prefixed DISKMON.
-        run: |
-          (
-            while :; do
-              echo "DISKMON $(date -u +%H:%M:%S) avail=$(df -BM --output=avail / | tail -n 1 | tr -d ' ') tmp=$(du -sxm /tmp 2>/dev/null | cut -f1)M build=$(du -sxm build 2>/dev/null | cut -f1)M home=$(du -sxm "$HOME" 2>/dev/null | cut -f1)M"
-              du -sxm /tmp/* 2>/dev/null | sort -n | tail -n 5 | sed 's/^/DISKMON   tmp: /'
-              sleep 60
-            done
-          ) &
-          mon=$!
-          status=0
-          # DIAGNOSTIC ONLY: the tests are only listed in this run, so the
-          # job ends and its log is uploaded (the two runs before filled the
-          # disk and lost their logs).
-          ctest --test-dir build -N | tail -n 1 || status=$?
-          kill $mon 2>/dev/null || true
-          exit $status
+        run: xvfb-run -a ctest --test-dir build --output-on-failure -j $(nproc)
 
       - name: Free disk space left
         if: always()
         run: df -h /
 
-      # DIAGNOSTIC ONLY (to be reverted): what the tests left behind.
-      - name: "Disk diagnostic: after tests"
+      # VERIFICATION ONLY (not for the pull request).
+      - name: "Disk check: after tests"
         if: always()
         run: |
-          df -h /
-          du -shx build /tmp 2>/dev/null || true
-          echo "entries in /tmp: $(find /tmp -mindepth 1 -maxdepth 1 | wc -l), files: $(find /tmp -type f | wc -l)"
-          echo "largest /tmp entries (MB):"; du -sxm /tmp/* 2>/dev/null | sort -n | tail -n 30
-          echo "/tmp entries grouped by name, random suffix removed (MB, count, name):"
-          du -sxm /tmp/* 2>/dev/null | awk '{n=$2; sub(/^\/tmp\//,"",n); gsub(/[0-9A-Za-z]{6}$/,"XXXXXX",n); s[n]+=$1; c[n]++} END {for (k in s) printf "%8d MB %5d x %s\n", s[k], c[k], k}' | sort -n | tail -n 30
-          echo "largest files under /tmp:"; find /tmp -type f -printf '%s %p\n' 2>/dev/null | sort -n | tail -n 20
-          echo "files the tests wrote under build:"; find build -type f -newer build/qelectrotech -printf '%s %p\n' 2>/dev/null | sort -n | tail -n 20
-          echo "HOME=$HOME"; du -sxm "$HOME" "$HOME"/.cache "$HOME"/.local/share "$HOME"/.config 2>/dev/null || true
-          echo "largest directories on the container's disk, 3 levels (MB):"; du -xm --max-depth=3 / 2>/dev/null | sort -n | tail -n 40
+          du -sh build build/tests/qttest /tmp 2>/dev/null || true
 
       - name: IPC open-forwarding regression (#868)
         # Fails the job only on an actual crash. An inconclusive run means the
